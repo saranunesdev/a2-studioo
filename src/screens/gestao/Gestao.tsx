@@ -34,7 +34,9 @@ export default function Gestao() {
   const b = useBackend();
   const nav = useNavigate();
   const [pin, setPinState] = useState<string | null>(getOwnerPin);
-  const all = useAll(pin);
+  // tries muda a cada login, para recarregar mesmo quando o PIN digitado é igual ao guardado.
+  const [tries, setTries] = useState(0);
+  const all = useAll(pin && `${pin}#${tries}`);
   const forget = () => {
     setOwnerPin(null);
     setPinState(null);
@@ -46,6 +48,7 @@ export default function Gestao() {
         onOk={(p) => {
           setOwnerPin(p);
           setPinState(p);
+          setTries((n) => n + 1);
         }}
         onBack={() => {
           forget();
@@ -90,7 +93,7 @@ function OwnerPinGate({ changed, onOk, onBack }: { changed: boolean; onOk: (pin:
   const [err, setErr] = useState(changed ? 'O PIN da gestão mudou. Digite o PIN novo.' : '');
   const [busy, setBusy] = useState(false);
   const enter = async () => {
-    if (!/^\d{4,8}$/.test(pin)) return setErr('O PIN tem de 6 a 8 números.');
+    if (!/^\d{6,8}$/.test(pin)) return setErr('O PIN tem de 6 a 8 números.');
     setBusy(true);
     setErr('');
     try {
