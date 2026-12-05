@@ -52,12 +52,20 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       setOwnerPin(newPin);
     },
     subscribeAll(cb) {
+      // PIN errado: avisa uma vez e para. Se continuasse tentando a cada 3 s,
+      // gastaria as 5 tentativas do banco e travaria a gestão em todos os aparelhos.
       const p = poll(
         async () => {
           const d = await rpc<AllData | null>('a2_owner_all', { p_pin: getOwnerPin() });
           return d ? { ...d, settings: { ...defaultSettings(), ...d.settings } } : ('denied' as const);
         },
-        cb,
+        (d) => {
+          if (d === 'denied') {
+            ownerPolls.delete(p);
+            p();
+          }
+          cb(d);
+        },
         3000,
       );
       ownerPolls.add(p);
@@ -71,7 +79,19 @@ export function createSupabaseBackend(url: string, key: string): Backend {
     remove: (col, id) => owner('a2_owner_remove', { p_col: col, p_id: id }),
     checkPin: (pin) => rpc<boolean>('a2_check_pin', { p_pin: pin }),
     subscribeDesk(pin, cb) {
-      return poll(() => rpc<DeskData | null>('a2_desk', { p_pin: pin }), cb, 3000);
+      // Confere o PIN do balcão antes (a2_check_pin não conta erro). Se o PIN foi trocado,
+      // para de tentar: a2_desk com PIN antigo contaria como erro do PIN da gestão e travaria a gestão.
+      const p = poll(
+        async () => ((await rpc<boolean>('a2_check_pin', { p_pin: pin })) ? rpc<DeskData | null>('a2_desk', { p_pin: pin }) : ('denied' as const)),
+        (d) => {
+          if (d === 'denied') {
+            p();
+            cb(null);
+          } else cb(d);
+        },
+        3000,
+      );
+      return p;
     },
     async queue(op: QueueOp, pin?: string) {
       // Sem PIN do balcão, é a gestão: usa o PIN da gestão guardado no aparelho.
